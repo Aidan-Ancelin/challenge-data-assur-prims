@@ -1,0 +1,254 @@
+% Rapport — Data challenge Crédit Agricole Assurances (Challenge Data ENS n°161)
+% Fichier autonome : compiler avec pdflatex (deux fois) ou latexmk -pdf. Les figures sont tracées en TikZ/pgfplots.
+\documentclass[a4paper,10pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[margin=20mm]{geometry}
+\usepackage{graphicx}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{patterns}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xurl}
+\usepackage{microtype}
+\usepackage{amsmath}
+
+\setlist{nosep, leftmargin=1.4em}
+\setlength{\parskip}{3pt}
+\setlength{\parindent}{0pt}
+\renewcommand{\arraystretch}{1.15}
+\newcommand{\var}[1]{\texttt{#1}}
+\newcommand{\etape}[1]{\subsection*{#1}}
+
+\title{\vspace{-14mm}Prédire la charge incendie d'un contrat agricole}
+\author{\normalsize Équipe Ancelin -- Debare -- Maudet}
+\date{\parbox{0.9\textwidth}{\centering\normalsize Data challenge Crédit Agricole Assurances (Challenge Data ENS n°161) --- cours \emph{Statistical Learning}, Centrale Nantes\\[3pt]}}
+
+\begin{document}
+\maketitle
+\vspace{-8mm}
+
+% ------------------------------------------------------------------
+\section{Le problème et les données}
+
+Pacifica (Crédit Agricole Assurances) assure des exploitations agricoles. L'incendie est le risque qui coûte le plus cher, et pour fixer un tarif il faut estimer, contrat par contrat, la charge incendie attendue (la \emph{prime pure}). C'est ce qu'on doit prédire.
+
+On a 383\,610 contrats d'apprentissage et 95\,852 de test, décrits par 374 variables : activité de l'exploitant, département, météo, surfaces et nombre de bâtiments, capitaux assurés, équipements de prévention, sinistres passés\ldots{} La plupart sont anonymisées (\var{KAPITAL32}, \var{SURFACE1}), ce qui limite l'interprétation. Pour chaque contrat on connaît la fréquence de sinistres \var{FREQ}, le coût moyen \var{CM} et la durée assurée \var{ANNEE\_ASSURANCE} (l'exposition), avec \var{CHARGE} $=$ \var{FREQ} $\times$ \var{CM} $\times$ \var{ANNEE\_ASSURANCE}. Le score est le RMSE sur \var{CHARGE} ; le benchmark est le couple de GLM classique (Poisson pour la fréquence, Tweedie pour le coût).
+
+Deux choses sautent aux yeux dès qu'on regarde la cible (figure~\ref{fig:cible}) :
+\begin{itemize}
+  \item \textbf{0,6 \% des contrats seulement ont un sinistre} (2\,352 sur 383\,610). Un modèle entraîné sans précaution apprend surtout à prédire zéro.
+  \item \textbf{Les coûts sont très étalés} : médiane 1\,800~€, maximum plus de 550\,000~€. Les 10~\% de sinistres les plus chers font 79~\% de la charge totale. Comme le RMSE met les erreurs au carré, ce sont ces quelques gros sinistres qui font le score.
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.33\textwidth, height=5.2cm, ybar, bar width=18pt, ymode=log, ymin=1000, ymax=2000000,
+      symbolic x coords={sans sinistre, sinistrés}, xtick={sans sinistre, sinistrés}, enlarge x limits=0.6,
+      ylabel={nombre de contrats (échelle log)}, ylabel style={font=\scriptsize}, tick label style={font=\scriptsize},
+      title={383\,610 contrats : 0,6 \% sinistrés}, title style={font=\small},
+      point meta=rawy, nodes near coords={\pgfmathprintnumber[fixed, 1000 sep={\,}]{\pgfplotspointmeta}}, nodes near coords style={font=\scriptsize},
+      axis x line*=bottom, axis y line*=left]
+      \addplot[fill=gray!60, draw=none] coordinates {(sans sinistre,381258)};
+      \addplot[fill=blue!70, draw=none] coordinates {(sinistrés,2352)};
+    \end{axis}
+  \end{tikzpicture}\hfill
+  \begin{tikzpicture}
+    \begin{axis}[width=0.56\textwidth, height=5.2cm, ybar interval, ymin=0, xmin=1, xmax=6.2, major tick length=3pt, xmajorgrids=false,
+      xtick={1,2,3,4,5}, xticklabels={10~€, 100~€, 1~k€, 10~k€, 100~k€}, tick label style={font=\scriptsize},
+      ylabel={nombre de sinistres}, ylabel style={font=\scriptsize},
+      title={Coût des sinistres (médiane 1\,800~€)}, title style={font=\small},
+      axis x line*=bottom, axis y line*=left]
+      \addplot[fill=blue!70, draw=none] coordinates {(1.053,0) (1.244,3) (1.435,4) (1.627,13) (1.818,29) (2.010,56) (2.201,77) (2.392,112) (2.584,277) (2.775,244) (2.967,184) (3.158,169) (3.349,182) (3.541,148) (3.732,141) (3.924,121) (4.115,90) (4.306,69) (4.498,82) (4.689,67) (4.881,71) (5.072,49) (5.263,61) (5.455,53) (5.646,49) (5.838,0)};
+      \draw[red, dashed, very thick] (axis cs:3.255,0) -- (axis cs:3.255,290) node[right, font=\scriptsize, red] {médiane};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{Presque que des zéros, et des coûts étalés sur cinq ordres de grandeur (échelle log).}
+  \label{fig:cible}
+\end{figure}
+
+Conséquence directe, qu'on a mesurée avant tout le reste : \textbf{prédire 0 pour tout le monde donne un RMSE de 6\,803}, et prédire la moyenne donne 6\,801. Tout modèle doit se comparer à ça. Le notebook d'exemple fourni affiche 6\,614, mais calculé sur ses propres données d'apprentissage : ce chiffre ne veut rien dire, et c'est la première leçon du projet.
+
+Autres constats utiles : 30~\% de valeurs manquantes en moyenne ; 280 variables sur 374 stockées en texte ; les années d'exercice sont réparties pareil entre train et test, donc le découpage est aléatoire et une validation croisée classique est adaptée. Enfin, le risque n'est pas uniforme : la fréquence varie du simple au triple selon le département, et monte nettement avec le capital assuré (0,4~\% dans le premier quintile, 2,9~\% dans le dernier) et avec les sinistres passés.
+
+% ------------------------------------------------------------------
+\section{Outils}
+
+Python (pandas, scikit-learn, LightGBM, XGBoost pour un essai), Jupyter, git pour partager le code. Le fichier train (660~Mo) est lu directement en zip avec les colonnes texte en catégories pour tenir en mémoire.
+
+\begin{tcolorbox}[colback=gray!8, colframe=gray!60, boxrule=0.5pt, arc=1pt, left=6pt, right=6pt, top=3pt, bottom=3pt]
+\textbf{IA générative.} Nous avons utilisé Claude (Anthropic) : principalement pour la mise en page du rapport et du code de manière à ce qu'ils soient plus beaux et intelligibles mais aussi pour le recherche de ressource et de nouvelles méthodes afin qu'il cherche et nous distille de nouvelle méthode pour améliorer notre projet.
+\end{tcolorbox}
+
+% ------------------------------------------------------------------
+\section{Préparation des données}
+
+\begin{itemize}
+  \item Sur les 280 variables texte, 233 sont en fait des classes ordonnées (\var{"03. <= 30"}, \var{"05 - [1M - 1.5M]"}) : on extrait le numéro d'ordre pour en faire un nombre. Les 47 autres (activité, vocation, type de bâtiment\ldots) restent des catégories, que LightGBM gère tout seul.
+  \item Les valeurs manquantes sont laissées telles quelles : LightGBM apprend de quel côté les envoyer à chaque coupure. Le notebook d'exemple remplaçait par 0, ce qui confond « inconnu » et « nul ».
+  \item On construit le nombre de sinistres $N = \var{FREQ} \times \var{ANNEE\_ASSURANCE}$ et la prime pure $\var{CHARGE} / \var{ANNEE\_ASSURANCE}$. Six charges négatives (recours) sont mises à 0 pour l'apprentissage.
+\end{itemize}
+
+% ------------------------------------------------------------------
+\section{Comment on a avancé}
+
+Toutes les comparaisons utilisent le même protocole : \textbf{validation croisée à 5 plis} sur les 383\,610 contrats (chaque contrat est prédit par un modèle qui ne l'a pas vu), nombre d'arbres choisi par arrêt précoce, mêmes plis pour toutes les variantes.
+
+\etape{Étape 1 --- Séparer fréquence et coût, et remplacer les GLM par des arbres}
+Puisque $\var{CHARGE} = \var{FREQ} \times \var{CM} \times \text{exposition}$, on modélise la fréquence (loi de Poisson, exposition en poids, sur tous les contrats) et le coût moyen (loi gamma, sur les 2\,300 sinistres seulement). C'est l'idée du benchmark ; on garde les mêmes lois mais on remplace les GLM par des arbres boostés (LightGBM), qui trouvent seuls les non-linéarités et les interactions et gèrent les manquants. Détail appris en route : le coût prédit par le modèle gamma doit être recalé sur le coût moyen observé, sinon le niveau est sous-estimé.
+
+\etape{Étape 2 --- Quatre modèles, puis un mélange}
+On a entraîné quatre modèles qui prennent le problème sous des angles différents : fréquence $\times$ coût moyen constant ; fréquence $\times$ coût gamma ; un modèle \emph{Tweedie} direct sur la prime pure (une loi faite pour « souvent 0, parfois un montant ») ; et une régression quadratique directe sur \var{CHARGE}, c'est-à-dire la métrique elle-même. Chacun bat « prédire 0 » sur chacun des 5 plis, de 5 à 8 points. Comme ils se trompent différemment, on les combine avec des poids positifs ajustés par moindres carrés sur les prédictions hors pli (poids estimés sur 4 plis, testés sur le 5\textsuperscript{e}). Le mélange gagne encore 1 à 2 points et donne 5\,599,6 sur la plateforme.
+
+\begin{figure}[h]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.72\textwidth, height=7.4cm, xbar, bar shift=0pt, bar width=9pt, xmin=6785, xmax=6808, ymin=0.4, ymax=10.6,
+      ytick={1,...,10}, y dir=reverse,
+      yticklabels={prédire 0, moyenne $\times$ exposition, GLM Poisson $\times$ coût moyen (benchmark), LightGBM fréq. $\times$ coût constant, LightGBM Tweedie 1{,}5 (V2), LightGBM MSE direct, LightGBM fréq. $\times$ coût gamma, LightGBM Tweedie 1{,}2 (V3/V4), Mélange V2 (4 modèles), Mélange V3/V4 (3 modèles)},
+      yticklabel style={font=\scriptsize}, xticklabel style={font=\scriptsize, /pgf/number format/1000 sep={}},
+      xlabel={RMSE en validation croisée 5 plis (plus bas = mieux)}, xlabel style={font=\scriptsize},
+      nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=1, /pgf/number format/fixed zerofill, /pgf/number format/1000 sep={}},
+      axis x line*=bottom, axis y line*=left]
+      \addplot[fill=gray!60, draw=none] coordinates {(6803.0,1) (6800.8,2)};
+      \addplot[fill=blue!70, draw=none] coordinates {(6797.4,3) (6797.6,4) (6796.4,5) (6795.4,6) (6795.0,7) (6792.6,8)};
+      \addplot[fill=orange!80, draw=none] coordinates {(6793.9,9) (6792.2,10)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{RMSE en validation croisée des modèles essayés (zoom sur la plage utile).}
+  \label{fig:resultats}
+\end{figure}
+
+\etape{Étape 3 --- Les idées « évidentes » qui n'ont rien donné}
+Variables métier (capital total, capital par m\textsuperscript{2}, sinistres par année d'ancienneté\ldots) : aucun gain, les arbres reconstruisent ces combinaisons. Écrêtement des gros sinistres au 95\textsuperscript{e}/99\textsuperscript{e} centile avec redistribution (méthode actuarielle) : aucun gain, ça stabilise mais ne change pas l'espérance. Leçon : bien que cela puisse paraitre contre intuitif les variables métiers ne modifie pas nécessairement la métrique.
+
+\etape{Étape 4 --- Le seul réglage qui a compté : la puissance du Tweedie (V3)}
+La loi Tweedie a un paramètre $p$ entre 1 (Poisson) et 2 (gamma). On avait pris 1,5 par défaut. En testant 1,1 / 1,2 / 1,3 / 1,5 / 1,7 sur les mêmes plis, $p = 1{,}2$ ressort et bat 1,5 sur chacun des 5 plis (figure~\ref{fig:tweedie}). Le mélange passe de 6\,793,9 à 6\,792,2. C'est le seul hyperparamètre qui ait apporté un gain net dans tout le projet.
+
+\begin{figure}[h]
+  \centering
+  \begin{tikzpicture}
+    \begin{axis}[width=0.5\textwidth, height=5cm, xmin=1, xmax=1.8, ymin=6791, ymax=6799,
+      xtick={1.1,1.2,1.3,1.5,1.7}, xticklabel style={font=\scriptsize, /pgf/number format/fixed}, yticklabel style={font=\scriptsize, /pgf/number format/1000 sep={}},
+      xlabel={puissance $p$ de la loi Tweedie}, ylabel={RMSE (validation croisée)}, label style={font=\scriptsize},
+      title={$p = 1{,}2$ est le meilleur}, title style={font=\small}, grid=major, grid style={gray!25},
+      axis x line*=bottom, axis y line*=left]
+      \addplot[blue!70, thick, mark=*] coordinates {(1.1,6795.2) (1.2,6792.6) (1.3,6794.5) (1.5,6796.4) (1.7,6797.5)};
+    \end{axis}
+  \end{tikzpicture}
+  \caption{RMSE selon la puissance $p$ de la loi Tweedie.}
+  \label{fig:tweedie}
+\end{figure}
+
+\etape{Étape 5 --- Chercher plus loin : littérature, données externes, autres modèles}
+On a lu les deux solutions publiques de ce challenge (dont celle de l'équipe gagnante du hackathon interne, qui ajoute des données de feux de forêt par département) et quelques articles sur la régression Tweedie, et testé les idées : données feux de forêt (base BDIFF) + fréquence historique par département, XGBoost, le GLM du benchmark reproduit chez nous (6\,797,4), un Tweedie « zero-inflated » implémenté avec une perte sur mesure, un modèle en deux parties $P(\text{sinistre}) \times \text{montant}$. \textbf{Rien ne bat le mélange V3} ; tout converge vers 6\,792. On a compris que la limite n'est pas l'algorithme mais l'information disponible.
+
+\etape{Étape 6 --- Réglage fin et vérification sur plusieurs découpages (V4)}
+Seize variantes d'hyperparamètres du Tweedie : aucune ne bat le réglage de départ. Une moyenne de quatre variantes semblait gagner 0,6 point\ldots{} mais en refaisant la validation croisée avec deux autres tirages de plis, le gain disparaissait. On l'a abandonnée. La V4 garde la V3 et moyenne 3 graines par modèle. Sur la plateforme elle fait 5\,604,2, soit 4,6 points de plus que la V2 : le sens inverse de la validation croisée.
+
+\etape{Étape 7 --- Revenir à la recette qui marche sur le test public et la stabiliser (V5, V6, V7)}
+Puisque le score public préfère la V2, les dernières soumissions reprennent exactement sa recette (quatre modèles, Tweedie 1,5, mêmes poids) et ne cherchent plus à la changer, seulement à réduire son aléa. Deux leviers, vus en cours : moyenner plusieurs graines (3 puis 5 par modèle : V5 à 5\,599,2, V6 à 5\,599,1), puis le bagging, c'est-à-dire entraîner chaque modèle sur cinq sous-ensembles à 80~\% des contrats et moyenner les cinq prédictions avec celles des modèles entraînés sur tout le jeu (V7 : 5\,598,7, notre meilleur score). Chaque étape gagne peu, mais toujours dans le même sens : on lisse le bruit de l'apprentissage sans toucher au modèle.
+
+% ------------------------------------------------------------------
+\section{Résultats et ce qu'on en pense}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{llll}
+\toprule
+\textbf{Version} & \textbf{Recette} & \textbf{RMSE validation croisée} & \textbf{Score public} \\
+\midrule
+références & prédire 0 / la moyenne & 6\,803,0 / 6\,800,8 & --- \\
+benchmark & GLM Poisson + GLM Tweedie & $\approx$ 6\,797 (reproduit) & 5\,617,6 \\
+V2 & 4 modèles LightGBM, Tweedie 1,5, mélange & 6\,793,9 & 5\,599,6 \\
+V3 / V4 & 3 modèles, Tweedie 1,2 (+ 3 graines) & 6\,792,2 & 5\,604,2 (V4) \\
+V5 / V6 & V2 + 3 puis 5 graines & $\approx$ 6\,793,9 & 5\,599,2 / 5\,599,1 \\
+V7 & V6 + bagging 5 plis (10 modèles par composante) & $\approx$ 6\,793,9 & \textbf{5\,598,7} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Pourquoi les gains sont si petits.} On a fait un calcul simple : un modèle « oracle » qui saurait exactement quels contrats auront un sinistre, et leur mettrait le coût moyen, aurait un RMSE de 6\,470. Même en devinant parfaitement \emph{qui}, on ne gagne que 330 points sur 6\,803, parce que le \emph{montant} des gros sinistres reste imprévisible. Nos 11 points de gain se comparent à ce plafond, pas à 6\,803.
+
+\textbf{Pourquoi le score public contredit la validation croisée.} Le score public est calculé sur une partie du test où une poignée de gros sinistres font le RMSE. Entre deux modèles qui ne diffèrent que sur quelques contrats (corrélation 0,97 entre V2 et V4), il dit surtout lequel a eu de la chance sur ces contrats-là. En validation croisée, sur trois tirages de plis, la V4 est devant à chaque fois ; sur le public, c'est la V2. Les deux sont compatibles avec « les deux se valent à quelques points près ». On a gardé la recette V2 pour le classement (V7) et on présente la validation croisée comme la mesure fiable.
+
+\textbf{Ce que le modèle a appris.} Les variables les plus importantes sont les capitaux assurés, les surfaces de bâtiments, les sinistres passés, la vocation de l'exploitation et le département : exactement ce qu'un assureur citerait, et ce qu'on avait vu dans l'exploration.
+
+% ------------------------------------------------------------------
+\section{Conclusion}
+
+\begin{itemize}
+  \item Une méthode fréquence $\times$ coût portée par des arbres boostés, complétée par un Tweedie direct et une régression quadratique, mélangés avec des poids estimés hors échantillon, puis stabilisés par graines et bagging : 19 points de mieux que le benchmark sur le score public, deuxième place à 0,5 point de la première.
+  \item Ce qui a vraiment compté : la décomposition fréquence $\times$ coût, les arbres à la place des GLM, le mélange, un hyperparamètre bien choisi, et à la fin la réduction de variance (graines, bagging). Tout le reste (variables métier, données externes, autres algorithmes, réglage fin) n'a rien apporté de mesurable, et on a passé plus de temps là-dessus que sur ce qui a marché.
+  \item Ce qu'on retient : fixer des références honnêtes avant tout ; ne jamais évaluer sur les données d'apprentissage ; tester chaque idée en validation croisée ; et quand un gain est petit, le revérifier sur d'autres découpages avant d'y croire. Ça nous a évité au moins une fausse amélioration.
+  \item Pour aller plus loin, il faudrait de l'information nouvelle sur le risque (matériaux des bâtiments, causes de feux), pas un algorithme de plus.
+\end{itemize}
+
+% ------------------------------------------------------------------
+\clearpage
+\section*{Annexe A --- Les méthodes utilisées, en bref}
+
+\textbf{Arbres boostés (LightGBM).} Un arbre de décision découpe les contrats par seuils successifs et prédit une constante par feuille ; seul, il est instable. Le boosting enchaîne des centaines de petits arbres, chacun corrigeant les erreurs des précédents, avec un pas faible (0,03). On l'a choisi parce qu'avec 374 variables, 30~\% de manquants et 280 catégories, un GLM demanderait de choisir à la main transformations et interactions. Réglages : 15 feuilles, au moins 300 contrats par feuille (pour ne pas isoler quelques sinistres), 50~\% des variables par arbre, régularisation L2 $= 10$, nombre d'arbres par arrêt précoce.
+
+\textbf{Poisson, gamma, Tweedie.} Le nombre de sinistres est un comptage rare : loi de Poisson, avec l'exposition en poids. Le coût d'un sinistre est positif et très asymétrique : loi gamma. La loi Tweedie combine les deux (une somme Poisson de montants gamma) : elle vaut 0 avec une probabilité positive et un montant continu sinon ; son paramètre $p$ entre 1 et 2 règle le mélange, on l'a choisi par validation croisée. Avec un lien log, la prédiction est toujours positive, ce que la régression quadratique ne garantit pas (on tronque ses rares valeurs négatives à 0).
+
+\textbf{Mélange de modèles.} Des modèles corrects qui se trompent différemment : leur moyenne pondérée se trompe moins (même idée que le bagging). Poids par moindres carrés sous contrainte de positivité (NNLS), estimés sur les prédictions hors pli, jamais sur l'apprentissage ; vérifiés en les estimant sur 4 plis et en mesurant sur le 5\textsuperscript{e}.
+
+\textbf{Validation croisée, arrêt précoce, graines.} 5 plis tirés au hasard ; chaque bloc prédit par un modèle entraîné sur les 4 autres ; le nombre d'arbres est fixé en surveillant la perte sur le bloc de validation. Un gain de 1 point étant petit devant la variabilité d'un pli à l'autre, on a répété la validation avec trois tirages de plis avant de retenir une amélioration. Moyenner plusieurs graines lisse l'aléa du tirage des lignes et des variables ; le bagging va plus loin en changeant aussi le jeu d'apprentissage (5 sous-ensembles à 80~\%, arrêt précoce sur les 20~\% restants), puis en moyennant les prédictions.
+
+\textbf{Essayés et abandonnés} : Tweedie zero-inflated (So \& Valdez 2024 : une probabilité de zéro en plus, liée à la moyenne), modèle en deux parties (classifieur sinistre/pas sinistre $\times$ montant), encodage du département par sa fréquence historique calculé hors pli, données externes de feux de forêt par département (base BDIFF).
+
+% ------------------------------------------------------------------
+\section*{Annexe B --- Toutes les expériences (RMSE hors pli, mêmes 5 plis)}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{p{0.58\textwidth}p{0.36\textwidth}}
+\toprule
+\textbf{Expérience} & \textbf{Résultat} \\
+\midrule
+Références : prédire 0 ; moyenne $\times$ exposition & 6\,803,0 ; 6\,800,8 \\
+Fréquence $\times$ coût constant ; fréquence $\times$ coût gamma ; Tweedie 1,5 ; régression quadratique & 6\,797,6 ; 6\,795,0 ; 6\,796,4 ; 6\,795,4 \\
+Mélange des quatre (V2) & 6\,793,9 --- public 5\,599,6 \\
+10 variables métier ; écrêtement 95\textsuperscript{e}/99\textsuperscript{e} centile & aucun gain \\
+Puissance Tweedie 1,1 / 1,2 / 1,3 / 1,5 / 1,7 & 6\,795,2 / \textbf{6\,792,6} / 6\,794,5 / 6\,796,4 / 6\,797,5 \\
+Mélange V3 (fréq. $\times$ gamma + Tweedie 1,2 + quadratique) & 6\,792,2 (poids 0,11 / 0,91 / 0,30) \\
+Calibration après coup (isotone, par décile) & aucun gain \\
+Données feux de forêt par département + encodage du département & 6\,792,4 dans le mélange \\
+XGBoost Tweedie ; GLM Poisson $\times$ coût (benchmark) ; GLM Tweedie & 6\,793,9 ; 6\,797,4 ; 6\,808,7 \\
+Tweedie zero-inflated ; modèle en deux parties & 6\,794,6 ; 6\,792,9 seul (+0,1 dans le mélange) \\
+16 variantes d'hyperparamètres du Tweedie & aucune ne bat la référence (meilleure 6\,792,6) \\
+Moyenne de 4 variantes Tweedie & +0,6 sur un tirage de plis, +0,04 et $-$0,2 sur deux autres \\
+V4 : V3 + 3 graines, poids sur 3 tirages & 6\,792,2 / 6\,793,2 / 6\,793,6 --- public 5\,604,2 \\
+V5, V6 : recette V2 + 3 / 5 graines & public 5\,599,2 / 5\,599,1 \\
+V7 : V6 + bagging 5 plis & public 5\,598,7 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% ------------------------------------------------------------------
+\section*{Annexe C --- Reproduire}
+
+Le notebook joint (.ipynb et .html) refait le pipeline retenu de bout en bout en 45 minutes sur un portable : lecture, préparation, validation croisée des quatre modèles, mélange, entraînement final (graines + bagging) et écriture du fichier de soumission. Les expériences abandonnées n'y figurent pas en code, seulement leurs résultats.
+
+% ------------------------------------------------------------------
+\section*{Bibliographie}
+\begin{itemize}\small
+  \item Challenge Data ENS n°161, Crédit Agricole Assurances --- \url{https://challengedata.ens.fr/challenges/161}.
+  \item M. Defrance, Z. Buisson, solution gagnante du hackathon interne CAA (2025) --- \url{https://github.com/mdefrance/caa-challenge}.
+  \item C. Sodji, \emph{Prime d'assurance et tarification} --- \url{https://github.com/christsodji/Prime-d-assurance-et-tarification}.
+  \item B. So, E. Valdez, \emph{Zero-Inflated Tweedie Boosted Trees with CatBoost for Insurance Loss Analytics}, arXiv:2406.16206, 2024.
+  \item M. Denuit, A. Charpentier, J. Trufin, \emph{Autocalibration and Tweedie-dominance for insurance pricing with machine learning}, arXiv:2103.03635, 2021.
+  \item Base de données sur les incendies de forêts en France (BDIFF) --- \url{https://bdiff.agriculture.gouv.fr} ; documentation LightGBM et scikit-learn.
+\end{itemize}
+
+\end{document}
