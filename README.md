@@ -16,7 +16,7 @@ La métrique est le RMSE sur `CHARGE`. Le benchmark fourni est un couple de GLM 
 | Soumission | Méthode | Score public (RMSE) |
 | --- | --- | --- |
 | Benchmark | GLM Poisson + GLM Tweedie | 5 617,6 |
-| **V7 (retenue)** | 4 modèles LightGBM mélangés, stabilisés par graines + bagging | **5 598,7** (2e du classement académique) |
+| **V7 (retenue)** | 4 modèles LightGBM mélangés, stabilisés par graines + bagging | **5 598,7** (37 sur 408 au classement public) |
 
 ## Méthode en bref
 
