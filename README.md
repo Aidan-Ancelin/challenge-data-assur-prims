@@ -59,7 +59,4 @@ rapport/         rapport final (.tex et .pdf)
 **Remarque :** le notebook est le seul point d'entrée qui se relance tel quel. Les scripts de `src/`
 retracent l'historique des expériences mais lisent des fichiers intermédiaires (`.pkl`) qui ne sont pas dans le dépôt.
 
-## Utilisation de l'IA générative
 
-Une partie du code et l'aide à la rédaction ont été réalisées avec l'assistance de Claude (Anthropic).
-Le code a été relu et exécuté par l'équipe ; les choix de modélisation et l'analyse des résultats sont les nôtres.
